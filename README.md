@@ -57,7 +57,11 @@ Layout inside the volume:
       article.epub
       source.md
       meta.json
+  all/
+    <id>.epub
 ```
+
+`all/` holds a copy of every article's EPUB in one flat folder, so other systems can pick them up. Copies are added and deleted together with the article, and any missing ones are created on startup.
 
 ## Security note
 
