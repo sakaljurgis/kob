@@ -1,4 +1,5 @@
 import hashlib
+import html as html_lib
 import io
 import os
 import re
@@ -18,7 +19,7 @@ pre { white-space: pre-wrap; word-break: break-word; }
 """
 
 IMG_TAG = re.compile(r"<img\b([^>]*?)/?>", re.IGNORECASE)
-SRC_ATTR = re.compile(r'\bsrc="([^"]+)"', re.IGNORECASE)
+SRC_ATTR = re.compile(r"""(?<![\w-])src\s*=\s*(["'])(.+?)\1""", re.IGNORECASE)
 IMAGE_TIMEOUT = 20
 IMAGE_UA = "Mozilla/5.0 (compatible; kob/1.0; +https://github.com/)"
 
@@ -35,15 +36,51 @@ SPLIT_THRESHOLD = int(os.environ.get("EPUB_SPLIT_THRESHOLD_BYTES", "50000"))
 SPLIT_TARGET = int(os.environ.get("EPUB_SPLIT_TARGET_BYTES", "25000"))
 
 HEADING_RE = re.compile(r"^(##|###)\s+(.+)$")
+ANY_HEADING_RE = re.compile(r"^ {0,3}#{1,6}[ \t]+(.+?)(?:[ \t]+#+)?[ \t]*$")
+FENCE_RE = re.compile(r"^ {0,3}(```|~~~)")
 
 
-def build(title: str, source_md: str, identifier: str) -> bytes:
+def extract_title(body: str) -> str | None:
+    """Text of the first heading of any level, ignoring fenced code blocks.
+
+    Mirrored in templates/add_md.html, which prefills the title on paste.
+    """
+    fence = None
+    for line in body.splitlines():
+        f = FENCE_RE.match(line)
+        if f:
+            if fence is None:
+                fence = f.group(1)
+            elif fence == f.group(1):
+                fence = None
+            continue
+        m = ANY_HEADING_RE.match(line) if fence is None else None
+        if m:
+            text = _strip_inline_md(m.group(1))
+            if text:
+                return text
+    return None
+
+
+def _drop_title_heading(body: str, title: str) -> str:
+    """Drop a leading heading equal to the title, which build() adds itself."""
+    first, _, rest = body.lstrip("\n").partition("\n")
+    m = ANY_HEADING_RE.match(first)
+    if m and _strip_inline_md(m.group(1)) == title:
+        return rest
+    return body
+
+
+def build(title: str, source_md: str, identifier: str, from_jina: bool = True) -> bytes:
     book = epub.EpubBook()
     book.set_identifier(identifier)
     book.set_title(title)
     book.set_language("en")
 
-    body_md = _strip_jina_header(source_md)
+    if from_jina:
+        body_md = _strip_jina_header(source_md)
+    else:
+        body_md = _drop_title_heading(source_md, title)
     chunks = _plan_chunks(body_md, title)
 
     style = epub.EpubItem(
@@ -218,7 +255,9 @@ class _ImageEmbedder:
             src_match = SRC_ATTR.search(attrs)
             if not src_match:
                 return match.group(0)
-            url = src_match.group(1)
+            url = html_lib.unescape(src_match.group(2))
+            if url.startswith("//"):
+                url = "https:" + url
             if not url.startswith(("http://", "https://")):
                 return match.group(0)
             if url not in self.cache:
@@ -226,7 +265,7 @@ class _ImageEmbedder:
             local = self.cache[url]
             if local is None:
                 return match.group(0)
-            new_attrs = attrs[: src_match.start(1)] + local + attrs[src_match.end(1):]
+            new_attrs = attrs[: src_match.start(2)] + local + attrs[src_match.end(2):]
             return f"<img{new_attrs}/>"
         return IMG_TAG.sub(replace, html)
 

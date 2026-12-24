@@ -2,7 +2,7 @@
 
 Self-hosted article-to-EPUB service. Paste a URL, get an EPUB on your e-reader.
 
-Designed to be browsed *from* the e-reader: HTML-only, no JavaScript, big fonts, full-width, paginated (no scrolling).
+Designed to be browsed *from* the e-reader: plain HTML, no JavaScript required, big fonts, full-width, paginated (no scrolling).
 
 ## How it works
 
@@ -10,6 +10,8 @@ Designed to be browsed *from* the e-reader: HTML-only, no JavaScript, big fonts,
 2. Paste an article URL into the input.
 3. The server fetches it via [Jina Reader](https://r.jina.ai/), converts to EPUB, and saves it.
 4. The article appears in the list — tap to download.
+
+Already have the text? **Add MD** opens a page where you paste markdown directly. The title is taken from the first heading unless you enter your own.
 
 Images are downloaded and embedded into the EPUB at build time, so the file is fully self-contained — no internet needed when reading. If a particular image fails to fetch, it's skipped and the URL is left in the `src` (so it works online but shows broken offline); a message is written to stderr.
 

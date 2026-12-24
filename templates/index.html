@@ -3,6 +3,7 @@
 <form method="post" action="{{ url_for('add') }}" class="add-form">
   <input type="url" name="url" placeholder="https://..." required autofocus>
   <button type="submit">Add</button>
+  <a class="page-btn" href="{{ url_for('add_md_form') }}">Add MD</a>
 </form>
 
 <ul class="articles">

@@ -14,6 +14,8 @@ ARTICLES_PER_PAGE = int(os.environ.get("ARTICLES_PER_PAGE", "8"))
 JINA_API_KEY = os.environ.get("JINA_API_KEY") or None
 
 app = Flask(__name__)
+# Flask's 500 kB default is too small for long pasted articles.
+app.config["MAX_FORM_MEMORY_SIZE"] = 10 * 1024 * 1024
 storage = Storage(DATA_DIR)
 
 
@@ -54,6 +56,41 @@ def add():
     except Exception as e:
         return render_template("error.html", message=f"Failed to build EPUB: {e}"), 500
     storage.add_article(article_id, title, url, source_md, epub_bytes)
+    return redirect(url_for("index"))
+
+
+@app.route("/add-md", methods=["GET"])
+def add_md_form():
+    return render_template("add_md.html")
+
+
+@app.route("/add-md", methods=["POST"])
+def add_md():
+    source_md = (request.form.get("markdown") or "").replace("\r\n", "\n")
+    title = " ".join((request.form.get("title") or "").split())
+
+    def fail(message: str, status: int):
+        # Re-render the form so the pasted text isn't lost.
+        return render_template(
+            "add_md.html", message=message, title=title, markdown=source_md
+        ), status
+
+    if not source_md.strip():
+        return fail("No markdown provided.", 400)
+    title = title or epub_builder.extract_title(source_md) or ""
+    if not title:
+        return fail("No heading found in the markdown, please enter a title.", 400)
+    article_id = _make_id(title)
+    try:
+        epub_bytes = epub_builder.build(
+            title=title,
+            source_md=source_md,
+            identifier=article_id,
+            from_jina=False,
+        )
+    except Exception as e:
+        return fail(f"Failed to build EPUB: {e}", 500)
+    storage.add_article(article_id, title, "", source_md, epub_bytes)
     return redirect(url_for("index"))
 
 
