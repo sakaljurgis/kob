@@ -1,4 +1,5 @@
 import json
+import os
 import shutil
 from datetime import datetime, timezone
 from pathlib import Path
@@ -18,18 +19,29 @@ class Storage:
         self._sync_all_dir()
 
     def _sync_all_dir(self) -> None:
-        """Create any missing copies in all/ (migrates pre-existing libraries)."""
+        """Create missing copies in all/ and make their dates match the originals."""
         for article in self.list_articles():
             article_id = article["id"]
-            if self.epub_path(article_id).exists() and not self.all_path(article_id).exists():
+            if not self.epub_path(article_id).exists():
+                continue
+            if not self.all_path(article_id).exists():
                 self._copy_to_all(article_id)
+            else:
+                self._copy_mtime(self.epub_path(article_id), self.all_path(article_id))
 
     def _copy_to_all(self, article_id: str) -> None:
         # Write to a temp name first so other systems never see a partial .epub.
         dest = self.all_path(article_id)
         tmp = dest.with_name(dest.name + ".tmp")
         shutil.copyfile(self.epub_path(article_id), tmp)
+        self._copy_mtime(self.epub_path(article_id), tmp)
         tmp.replace(dest)
+
+    @staticmethod
+    def _copy_mtime(src: Path, dest: Path) -> None:
+        mtime = src.stat().st_mtime_ns
+        if dest.stat().st_mtime_ns != mtime:
+            os.utime(dest, ns=(mtime, mtime))
 
     def _read_index(self) -> dict:
         with open(self.index_file) as f:
