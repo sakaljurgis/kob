@@ -134,6 +134,7 @@ def build(title: str, source_md: str, identifier: str, from_jina: bool = True) -
 
     embedder = _ImageEmbedder(book)
     chapters: list[epub.EpubHtml] = []
+    headings: list[dict] = []
     for i, chunk in enumerate(chunks, 1):
         html = md.markdown(chunk["body"], extensions=["extra", "sane_lists"])
         html = embedder.embed(html)
@@ -141,15 +142,16 @@ def build(title: str, source_md: str, identifier: str, from_jina: bool = True) -
             content = f"<h1>{_escape(title)}</h1>\n{html}"
         else:
             content = html
-        content = _to_xhtml(content)
         file_name = "article.xhtml" if len(chunks) == 1 else f"article_{i:02d}.xhtml"
+        content, found = _to_xhtml(content)
+        headings += [{**h, "href": f"{file_name}#{h['id']}"} for h in found]
         ch = epub.EpubHtml(title=chunk["title"], file_name=file_name, lang="en")
         ch.content = content
         ch.add_item(style)
         book.add_item(ch)
         chapters.append(ch)
 
-    book.toc = tuple(chapters)
+    book.toc = _build_toc(title, chapters, headings)
     book.add_item(epub.EpubNcx())
     book.add_item(epub.EpubNav())
     book.spine = ["nav", *chapters]
@@ -157,6 +159,30 @@ def build(title: str, source_md: str, identifier: str, from_jina: bool = True) -
     buf = io.BytesIO()
     epub.write_epub(buf, book)
     return buf.getvalue()
+
+
+def _build_toc(
+    title: str, chapters: list[epub.EpubHtml], headings: list[dict]
+) -> list:
+    """List every H2/H3, with H3s nested under their H2, after the article title.
+
+    Independent of how the article was split, except that without any headings
+    the entries are the files themselves.
+    """
+    if not headings:
+        return chapters
+    entries: list[tuple[epub.Section, list]] = [
+        (epub.Section(title, chapters[0].file_name), [])
+    ]
+    under_h2 = False
+    for h in headings:
+        entry = (epub.Section(h["text"], h["href"]), [])
+        if h["level"] == 3 and under_h2:
+            entries[-1][1].append(entry)
+        else:
+            entries.append(entry)
+            under_h2 = h["level"] == 2
+    return entries
 
 
 def _plan_chunks(body_md: str, article_title: str) -> list[dict]:
@@ -341,15 +367,18 @@ def _download_and_register(url: str, book: epub.EpubBook) -> str | None:
     return file_name
 
 
-def _to_xhtml(html_fragment: str) -> str:
+def _to_xhtml(html_fragment: str) -> tuple[str, list[dict]]:
     """Parse an HTML fragment forgivingly and re-serialize as valid XHTML.
 
     Fixes void-element self-closing, bare ampersands, unclosed tags, and other
     quirks that strict XHTML parsers (libxml2) reject.
+
+    Also returns the H2/H3 headings as {level, text, id}, adding missing ids.
     """
     if not html_fragment.strip():
-        return html_fragment
+        return html_fragment, []
     wrapper = lxml.html.fragment_fromstring(html_fragment, create_parent="div")
+    headings = _anchor_headings(wrapper)
     serialized = lxml.etree.tostring(
         wrapper,
         method="xml",
@@ -357,10 +386,27 @@ def _to_xhtml(html_fragment: str) -> str:
         with_tail=False,
     )
     if serialized in ("<div/>", "<div></div>"):
-        return ""
+        return "", headings
     if serialized.startswith("<div>") and serialized.endswith("</div>"):
-        return serialized[len("<div>"):-len("</div>")]
-    return serialized
+        return serialized[len("<div>"):-len("</div>")], headings
+    return serialized, headings
+
+
+def _anchor_headings(root) -> list[dict]:
+    used = set(root.xpath("//@id"))
+    headings = []
+    n = 0
+    for el in root.iter("h2", "h3"):
+        text = " ".join(el.text_content().split())
+        if not text:
+            continue
+        if not el.get("id"):
+            n += 1
+            while f"section-{n}" in used:
+                n += 1
+            el.set("id", f"section-{n}")
+        headings.append({"level": int(el.tag[1]), "text": text, "id": el.get("id")})
+    return headings
 
 
 def _strip_jina_header(body: str) -> str:
