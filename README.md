@@ -36,10 +36,11 @@ Then point your e-reader's browser at `http://<server-ip>:8080`.
 
 ## MCP server
 
-The library can be managed by AI assistants through an [MCP](https://modelcontextprotocol.io/) server at `/mcp` (streamable HTTP). For Claude Code:
+The library can be managed by AI assistants through an [MCP](https://modelcontextprotocol.io/) server at `/mcp` (streamable HTTP). Set `MCP_TOKEN` to a long random string to enable it; clients must send it as a bearer token. For Claude Code:
 
 ```bash
-claude mcp add --transport http kob http://<server-ip>:8080/mcp
+claude mcp add --transport http kob http://<server-ip>:8080/mcp \
+  --header "Authorization: Bearer <token>"
 ```
 
 | Tool                        | Purpose                                              |
@@ -58,6 +59,7 @@ Requests from web pages (with an `Origin` header) are rejected.
 | `DATA_DIR`          | `/data`   | Where articles + `index.json` are stored.              |
 | `ARTICLES_PER_PAGE` | `8`       | How many articles per page on the listing.            |
 | `JINA_API_KEY`      | *(unset)* | Optional. Sent as `Authorization: Bearer ...` to Jina. |
+| `MCP_TOKEN`         | *(unset)* | Bearer token for `/mcp`. The MCP server is off while unset. |
 | `PORT`              | `8080`    | HTTP port inside the container.                        |
 | `EPUB_SPLIT_THRESHOLD_BYTES` | `50000` | If an article's source markdown is larger than this, it gets split into multiple xhtml files inside the EPUB. Helps weak readers paginate faster. |
 | `EPUB_SPLIT_TARGET_BYTES`    | `25000` | Target size for each chunk when splitting. |
@@ -86,4 +88,4 @@ Layout inside the volume:
 
 ## Security note
 
-There is **no authentication**, including on `/mcp`, where anyone who can reach the server can add and delete articles. Designed for a trusted home network. If you expose this beyond your LAN, put it behind a reverse proxy with auth (e.g. Caddy + basic auth, or Tailscale).
+There is **no authentication** on the web pages; only `/mcp` requires a token (`MCP_TOKEN`). Designed for a trusted home network. If you expose this beyond your LAN, put it behind a reverse proxy with auth (e.g. Caddy + basic auth, or Tailscale). If that proxy uses basic auth, exempt `/mcp` from it: both use the `Authorization` header.

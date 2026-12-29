@@ -5,6 +5,7 @@ message is a POST answered with plain JSON, with no sessions or event streams.
 That is all these tools need, and it keeps the app on plain WSGI (the official
 SDK requires an ASGI server).
 """
+import hmac
 import json
 import sys
 
@@ -81,7 +82,8 @@ class RpcError(Exception):
         self.code = code
 
 
-def create_blueprint(library: Library) -> Blueprint:
+def create_blueprint(library: Library, token: str | None) -> Blueprint:
+    """`token` is the bearer token clients must send; without one, /mcp is off."""
     bp = Blueprint("mcp", __name__)
 
     @bp.post("/mcp")
@@ -91,6 +93,14 @@ def create_blueprint(library: Library) -> Blueprint:
         # browser (the MCP spec requires a check against DNS rebinding).
         if request.headers.get("Origin"):
             return _error(None, INVALID_REQUEST, "Browser requests are not allowed"), 403
+        if not token:
+            return _error(None, INVALID_REQUEST, "MCP is disabled: MCP_TOKEN is not set"), 503
+        if not _is_authorized(request.headers.get("Authorization", ""), token):
+            return (
+                _error(None, INVALID_REQUEST, "Missing or wrong bearer token"),
+                401,
+                {"WWW-Authenticate": "Bearer"},
+            )
         if not request.is_json:
             return _error(None, INVALID_REQUEST, "Content-Type must be application/json"), 415
         message = request.get_json(silent=True)
@@ -112,6 +122,13 @@ def create_blueprint(library: Library) -> Blueprint:
         return jsonify(jsonrpc="2.0", id=request_id, result=result)
 
     return bp
+
+
+def _is_authorized(header: str, token: str) -> bool:
+    scheme, _, given = header.partition(" ")
+    return scheme.lower() == "bearer" and hmac.compare_digest(
+        given.strip().encode(), token.encode()
+    )
 
 
 def _error(request_id, code: int, message: str):

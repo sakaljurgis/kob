@@ -10,13 +10,14 @@ from storage import Storage
 DATA_DIR = Path(os.environ.get("DATA_DIR", "/data"))
 ARTICLES_PER_PAGE = int(os.environ.get("ARTICLES_PER_PAGE", "8"))
 JINA_API_KEY = os.environ.get("JINA_API_KEY") or None
+MCP_TOKEN = os.environ.get("MCP_TOKEN", "").strip() or None
 
 app = Flask(__name__)
 # Flask's 500 kB default is too small for long pasted articles.
 app.config["MAX_FORM_MEMORY_SIZE"] = 10 * 1024 * 1024
 storage = Storage(DATA_DIR)
 library = Library(storage, jina_api_key=JINA_API_KEY)
-app.register_blueprint(mcp_server.create_blueprint(library))
+app.register_blueprint(mcp_server.create_blueprint(library, MCP_TOKEN))
 
 
 @app.route("/")
