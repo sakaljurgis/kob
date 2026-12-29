@@ -5,7 +5,7 @@ WORKDIR /app
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 
-COPY app.py storage.py fetcher.py epub_builder.py ./
+COPY app.py library.py mcp_server.py storage.py fetcher.py epub_builder.py ./
 COPY templates/ ./templates/
 COPY static/ ./static/
 

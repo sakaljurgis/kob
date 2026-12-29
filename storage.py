@@ -69,7 +69,7 @@ class Storage:
         url: str,
         markdown: str,
         epub_bytes: bytes,
-    ) -> None:
+    ) -> dict:
         folder = self.articles_dir / article_id
         folder.mkdir(parents=True, exist_ok=False)
         (folder / "source.md").write_text(markdown, encoding="utf-8")
@@ -86,6 +86,7 @@ class Storage:
         index = self._read_index()
         index["articles"].insert(0, meta)
         self._write_index(index)
+        return meta
 
     def delete_article(self, article_id: str) -> bool:
         index = self._read_index()

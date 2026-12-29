@@ -1,12 +1,10 @@
 import os
-import re
-from datetime import datetime, timezone
 from pathlib import Path
 
 from flask import Flask, abort, redirect, render_template, request, send_file, url_for
 
-import epub_builder
-import fetcher
+import mcp_server
+from library import ArticleError, Library, slugify
 from storage import Storage
 
 DATA_DIR = Path(os.environ.get("DATA_DIR", "/data"))
@@ -17,6 +15,8 @@ app = Flask(__name__)
 # Flask's 500 kB default is too small for long pasted articles.
 app.config["MAX_FORM_MEMORY_SIZE"] = 10 * 1024 * 1024
 storage = Storage(DATA_DIR)
+library = Library(storage, jina_api_key=JINA_API_KEY)
+app.register_blueprint(mcp_server.create_blueprint(library))
 
 
 @app.route("/")
@@ -37,25 +37,10 @@ def index():
 
 @app.route("/add", methods=["POST"])
 def add():
-    url = (request.form.get("url") or "").strip()
-    if not url:
-        return render_template("error.html", message="No URL provided."), 400
-    if not (url.startswith("http://") or url.startswith("https://")):
-        return render_template("error.html", message="URL must start with http:// or https://"), 400
     try:
-        title, source_md = fetcher.fetch(url, api_key=JINA_API_KEY)
-    except Exception as e:
-        return render_template("error.html", message=f"Failed to fetch: {e}"), 502
-    article_id = _make_id(title)
-    try:
-        epub_bytes = epub_builder.build(
-            title=title,
-            source_md=source_md,
-            identifier=article_id,
-        )
-    except Exception as e:
-        return render_template("error.html", message=f"Failed to build EPUB: {e}"), 500
-    storage.add_article(article_id, title, url, source_md, epub_bytes)
+        library.add_url(request.form.get("url") or "")
+    except ArticleError as e:
+        return render_template("error.html", message=str(e)), e.status
     return redirect(url_for("index"))
 
 
@@ -66,31 +51,15 @@ def add_md_form():
 
 @app.route("/add-md", methods=["POST"])
 def add_md():
-    source_md = (request.form.get("markdown") or "").replace("\r\n", "\n")
-    title = " ".join((request.form.get("title") or "").split())
-
-    def fail(message: str, status: int):
+    source_md = request.form.get("markdown") or ""
+    title = request.form.get("title") or ""
+    try:
+        library.add_markdown(source_md, title)
+    except ArticleError as e:
         # Re-render the form so the pasted text isn't lost.
         return render_template(
-            "add_md.html", message=message, title=title, markdown=source_md
-        ), status
-
-    if not source_md.strip():
-        return fail("No markdown provided.", 400)
-    title = title or epub_builder.extract_title(source_md) or ""
-    if not title:
-        return fail("No heading found in the markdown, please enter a title.", 400)
-    article_id = _make_id(title)
-    try:
-        epub_bytes = epub_builder.build(
-            title=title,
-            source_md=source_md,
-            identifier=article_id,
-            from_jina=False,
-        )
-    except Exception as e:
-        return fail(f"Failed to build EPUB: {e}", 500)
-    storage.add_article(article_id, title, "", source_md, epub_bytes)
+            "add_md.html", message=str(e), title=title, markdown=source_md
+        ), e.status
     return redirect(url_for("index"))
 
 
@@ -102,7 +71,7 @@ def download(article_id):
     path = storage.epub_path(article_id)
     if not path.exists():
         abort(404)
-    safe_name = _slugify(article["title"]) + ".epub"
+    safe_name = slugify(article["title"]) + ".epub"
     return send_file(
         path,
         as_attachment=True,
@@ -135,15 +104,3 @@ def _parse_page(raw: str | None) -> int:
         return max(1, int(raw or "1"))
     except ValueError:
         return 1
-
-
-def _slugify(text: str, max_len: int = 60) -> str:
-    text = text.lower().strip()
-    text = re.sub(r"[^a-z0-9]+", "-", text)
-    text = text.strip("-")
-    return text[:max_len] or "article"
-
-
-def _make_id(title: str) -> str:
-    ts = datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%S")
-    return f"{ts}-{_slugify(title)}"

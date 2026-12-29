@@ -38,13 +38,51 @@ SPLIT_TARGET = int(os.environ.get("EPUB_SPLIT_TARGET_BYTES", "25000"))
 HEADING_RE = re.compile(r"^(##|###)\s+(.+)$")
 ANY_HEADING_RE = re.compile(r"^ {0,3}#{1,6}[ \t]+(.+?)(?:[ \t]+#+)?[ \t]*$")
 FENCE_RE = re.compile(r"^ {0,3}(```|~~~)")
+FRONT_MATTER_KEY_RE = re.compile(r"^([A-Za-z_][\w-]*):(?:[ \t]+(.*))?$")
+# Nested values, list items and comments: valid in front matter, but not read.
+FRONT_MATTER_OTHER_RE = re.compile(r"^(?:[ \t]|- |#|$)")
 
 
-def extract_title(body: str) -> str | None:
-    """Text of the first heading of any level, ignoring fenced code blocks.
+def split_front_matter(source_md: str) -> tuple[dict[str, str], str]:
+    """Split a leading YAML front matter block off. Returns (fields, body).
 
+    Reads only top-level `key: value` lines, which covers what we use and
+    tolerates values that strict YAML rejects, like an unquoted `title: A: B`.
+    """
+    lines = source_md.lstrip("\ufeff \t\n").split("\n")
+    if lines[0].rstrip() != "---":
+        return {}, source_md
+    fields = {}
+    for i, line in enumerate(lines[1:], 1):
+        line = line.rstrip()
+        if line in ("---", "..."):
+            return (fields, "\n".join(lines[i + 1:])) if fields else ({}, source_md)
+        field = FRONT_MATTER_KEY_RE.match(line)
+        if field:
+            fields[field.group(1).lower()] = _unquote_yaml(field.group(2) or "")
+        elif not FRONT_MATTER_OTHER_RE.match(line):
+            break  # prose: the article merely opens with a horizontal rule
+    return {}, source_md
+
+
+def _unquote_yaml(value: str) -> str:
+    value = value.strip()
+    if len(value) >= 2 and value[0] == value[-1] == '"':
+        return re.sub(r'\\(["\\])', r"\1", value[1:-1])
+    if len(value) >= 2 and value[0] == value[-1] == "'":
+        return value[1:-1].replace("''", "'")
+    return value
+
+
+def extract_title(source_md: str) -> str | None:
+    """Title from the front matter, or else the text of the first heading.
+
+    The heading can be of any level; fenced code blocks are ignored.
     Mirrored in templates/add_md.html, which prefills the title on paste.
     """
+    fields, body = split_front_matter(source_md)
+    if fields.get("title"):
+        return fields["title"]
     fence = None
     for line in body.splitlines():
         f = FENCE_RE.match(line)
@@ -80,7 +118,10 @@ def build(title: str, source_md: str, identifier: str, from_jina: bool = True) -
     if from_jina:
         body_md = _strip_jina_header(source_md)
     else:
-        body_md = _drop_title_heading(source_md, title)
+        fields, body_md = split_front_matter(source_md)
+        if fields.get("author"):
+            book.add_author(fields["author"])
+        body_md = _drop_title_heading(body_md, title)
     chunks = _plan_chunks(body_md, title)
 
     style = epub.EpubItem(

@@ -13,6 +13,8 @@ Designed to be browsed *from* the e-reader: plain HTML, no JavaScript required, 
 
 Already have the text? **Add MD** opens a page where you paste markdown directly. The title is taken from the first heading unless you enter your own.
 
+A YAML front matter block at the top of the markdown is supported: `title` and `author` go into the EPUB, and the block itself is left out of the text.
+
 Images are downloaded and embedded into the EPUB at build time, so the file is fully self-contained — no internet needed when reading. If a particular image fails to fetch, it's skipped and the URL is left in the `src` (so it works online but shows broken offline); a message is written to stderr.
 
 Long articles are split into multiple xhtml files inside the EPUB so weak readers paginate faster (each "chapter" is loaded and laid out independently). Splitting prefers H2/H3 boundaries when present (TOC entries use the heading text) and falls back to "Part 1, Part 2, …" splits at paragraph boundaries when the article has no headings or its sections are larger than the threshold. Tune via `EPUB_SPLIT_THRESHOLD_BYTES` / `EPUB_SPLIT_TARGET_BYTES` (see below).
@@ -31,6 +33,23 @@ docker run -d \
 ```
 
 Then point your e-reader's browser at `http://<server-ip>:8080`.
+
+## MCP server
+
+The library can be managed by AI assistants through an [MCP](https://modelcontextprotocol.io/) server at `/mcp` (streamable HTTP). For Claude Code:
+
+```bash
+claude mcp add --transport http kob http://<server-ip>:8080/mcp
+```
+
+| Tool                        | Purpose                                              |
+|-----------------------------|------------------------------------------------------|
+| `list_articles`             | List all articles with id, title, URL and date.      |
+| `add_article_from_url`      | Fetch a URL and add it, like the input on the list.  |
+| `add_article_from_markdown` | Add markdown text, like **Add MD**. Optional `title`. |
+| `delete_article`            | Delete an article by id.                             |
+
+Requests from web pages (with an `Origin` header) are rejected.
 
 ## Environment variables
 
@@ -67,4 +86,4 @@ Layout inside the volume:
 
 ## Security note
 
-There is **no authentication**. Designed for a trusted home network. If you expose this beyond your LAN, put it behind a reverse proxy with auth (e.g. Caddy + basic auth, or Tailscale).
+There is **no authentication**, including on `/mcp`, where anyone who can reach the server can add and delete articles. Designed for a trusted home network. If you expose this beyond your LAN, put it behind a reverse proxy with auth (e.g. Caddy + basic auth, or Tailscale).

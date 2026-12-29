@@ -2,7 +2,7 @@
 {% block content %}
 {% if message %}<p class="form-error">{{ message }}</p>{% endif %}
 <form method="post" action="{{ url_for('add_md') }}" class="md-form">
-  <input type="text" name="title" id="title" value="{{ title }}" placeholder="Title (empty = first heading)">
+  <input type="text" name="title" id="title" value="{{ title }}" placeholder="Title (empty = from the text)">
   <textarea name="markdown" id="markdown" rows="12" placeholder="Paste markdown here..." required autofocus>
 {{ markdown }}</textarea>
   <div class="md-actions">
@@ -12,9 +12,32 @@
 </form>
 <script>
 // Optional nicety: the server applies the same rule if JavaScript is off.
-// Mirrors extract_title() in epub_builder.py.
-function firstHeading(text) {
-  var lines = text.split(/\r?\n/), fence = null;
+// Mirrors extract_title() and split_front_matter() in epub_builder.py.
+function frontMatter(text) {
+  var lines = text.replace(/^[\ufeff \t\n]+/, "").split("\n"), title = "", found = false;
+  if (lines[0].trimEnd() !== "---") return null;
+  for (var i = 1; i < lines.length; i++) {
+    var line = lines[i].trimEnd();
+    if (line === "---" || line === "...")
+      return found ? { title: title, body: lines.slice(i + 1).join("\n") } : null;
+    var m = /^([A-Za-z_][\w-]*):(?:[ \t]+(.*))?$/.exec(line);
+    if (m) {
+      found = true;
+      if (m[1].toLowerCase() === "title") title = unquote((m[2] || "").trim());
+    } else if (!/^(?:[ \t]|- |#|$)/.test(line)) return null;
+  }
+  return null;
+}
+function unquote(v) {
+  if (/^".*"$/.test(v)) return v.slice(1, -1).replace(/\\(["\\])/g, "$1");
+  if (/^'.*'$/.test(v)) return v.slice(1, -1).replace(/''/g, "'");
+  return v;
+}
+function findTitle(text) {
+  text = text.replace(/\r\n/g, "\n");
+  var fm = frontMatter(text);
+  if (fm && fm.title) return fm.title;
+  var lines = (fm ? fm.body : text).split("\n"), fence = null;
   for (var i = 0; i < lines.length; i++) {
     var f = /^ {0,3}(```|~~~)/.exec(lines[i]);
     if (f) {
@@ -33,7 +56,7 @@ function firstHeading(text) {
 document.getElementById("markdown").addEventListener("paste", function () {
   var area = this, title = document.getElementById("title");
   setTimeout(function () {
-    if (!title.value.trim()) title.value = firstHeading(area.value);
+    if (!title.value.trim()) title.value = findTitle(area.value);
   }, 0);
 });
 </script>
